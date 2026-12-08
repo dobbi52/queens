@@ -433,7 +433,7 @@ svg .shine{animation:shine 2.6s steps(13) infinite}
       <li><span class="tk heart">♥</span><span>오늘의 퍼즐은 <b class="hr">하트 3개</b>. 틀린 왕관을 놓으면 줄어요. 다 써도 끝까지 풀 수 있어요.</span></li>
       <li><span class="tk hint">?</span><span>힌트 쉬움·보통 <b class="hg">3번</b>, 어려움 <b class="hg">1번</b>: 볼 곳 → 이유 → 정답 칸 순서로 알려 줘요.</span></li>
       <li><span class="tk gemtk">◆</span><span>세 판을 모두 깨면 <b>오늘의 도전</b>이 열려요. 힌트 없음, 깨면 <b class="hg">판 수 +1</b></span></li>
-      <li><span class="tk rank">1ST</span><span>순위는 <b class="hb">깬 판 수</b> → <b class="hb">실제 걸린 시간 합</b>. 시간까지 같으면 <b class="hr">남은 하트</b>가 많은 순</span></li>
+      <li><span class="tk rank">1ST</span><span>순위는 <b class="hb">깬 판 수</b> → <b class="hb">시간 합</b>. 하트를 잃으면 <b class="hr">쉬움 +5초 · 보통 +10초 · 어려움·도전 +15초</b></span></li>
     </ul>
   </div>
   <div class="hdots" id="helpDots"><i class="on"></i><i></i><i></i></div>
@@ -446,10 +446,10 @@ svg .shine{animation:shine 2.6s steps(13) infinite}
   <ul>
     <li><b class="hr">하트 3개</b>로 시작해요. 틀린 칸에 왕관을 놓으면 <b class="hr">하트가 줄어요.</b></li>
     <li>하트를 다 쓰면 <b class="hr">GAME OVER!</b> 끝까지 풀 수는 있지만 <b>순위에는 오르지 않아요.</b></li>
-    <li>시간이 같으면 <b class="hr">남은 하트</b>가 많은 친구가 앞서요.</li>
+    <li>하트를 하나 잃을 때마다 기록에 <b class="hr">쉬움 5초 · 보통 10초 · 어려움·도전 15초</b>가 더해져요.</li>
     <li>한 번 시작하면 <b class="hb">시간이 계속 흘러요.</b> 다른 기기로 <b>다시 할 수 없어요.</b></li>
     <li>힌트는 쉬움·보통 <b class="hg">3번</b>, 어려움 <b class="hg">1번</b>. 누를 때마다 푸는 방법을 한 단계씩 알려 줘요.</li>
-    <li>순위: 오늘 <b class="hb">완료한 판 수</b>(도전 포함)가 많은 순, 같으면 <b class="hb">실제 걸린 시간 합</b>이 짧은 순</li>
+    <li>순위: 오늘 <b class="hb">완료한 판 수</b>(도전 포함)가 많은 순, 같으면 <b class="hb">시간 합</b>(하트 페널티 포함)이 짧은 순</li>
   </ul>
   <div class="grid2"><button class="btn" data-close>나중에</button><button class="btn y" id="dailyIntroGo">시작!</button></div>
 </div></div>
@@ -498,6 +498,7 @@ svg .shine{animation:shine 2.6s steps(13) infinite}
 const CONFIG = {
   SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbwJ69tq5uxV35AJfBwqB9OsI0S7U38aU7eRXUDXevFLAG3UdkDu8ZMoBYABCAVp19uR2Q/exec',
   HEARTS: 3,
+  MISS_PENALTY_SEC: {6:5,7:10,8:15,9:15},   // 하트를 잃을 때마다 기록에 더하는 시간(판 크기별)
   DAILY_HINTS: {6:3,7:3,8:1,9:0},   // 9는 도전(힌트 없음)
   ASSIST_MAX_SIZE: 7   // 이 크기 이하(쉬움·보통)에서만 자동 X와 힌트
 };
@@ -1049,11 +1050,12 @@ let practiceSize=6;
 let rankSize=0;
 
 function saveKey(n){return `queens:${me}:${today}:${n}`}
-function scoreOf(ms,hearts){return ms}   // 점수 = 실제 걸린 시간 (하트는 동점일 때만 봄)
+function penaltyOf(hearts,n){return Math.max(0,CONFIG.HEARTS-(hearts??CONFIG.HEARTS))*(CONFIG.MISS_PENALTY_SEC[n]||0)*1000}
+function scoreOf(ms,hearts,n){return (ms||0)+penaltyOf(hearts,n)}   // 점수 = 실제 걸린 시간 + 잃은 하트 페널티
 function dayInfo(n){
   if(ONLINE)return days[n]||null;
   const r=store.get(saveKey(n),null);if(!r)return null;
-  if(r.status==='clear')return{status:r.failed?'fail':'clear',ms:r.finishMs,hearts:r.hearts,score:scoreOf(r.finishMs,r.hearts)};
+  if(r.status==='clear')return{status:r.failed?'fail':'clear',ms:r.finishMs,hearts:r.hearts,score:scoreOf(r.finishMs,r.hearts,n)};
   return{status:'play'};
 }
 
@@ -1239,7 +1241,7 @@ function checkClear(){
   if(G.mode==='daily'){
     const n=G.lv;
     // 서버 답이 오기 전까지는 이 기기에서 잰 값으로 먼저 보여 줌
-    days[n]=Object.assign(days[n]||{},{status:failedRun?'fail':'clear',ms:G.finishMs,hearts:G.hearts,score:failedRun?0:scoreOf(G.finishMs,G.hearts)});
+    days[n]=Object.assign(days[n]||{},{status:failedRun?'fail':'clear',ms:G.finishMs,hearts:G.hearts,score:failedRun?0:scoreOf(G.finishMs,G.hearts,n)});
     const hints=CONFIG.DAILY_HINTS[n]-G.hintsLeft;
     G.reward=null;
     if(ONLINE){G.pending=true;enqueue('finish',{name:me,pin,date:G.date,size:n,cols:G.sol.slice(),hints}).then(()=>{if(G&&G.pending)renderScore()})}
@@ -1534,10 +1536,10 @@ function renderRankTabs(){
   [{n:0,name:'종합'},...ALL_LEVELS].forEach(l=>{const b=document.createElement('button');b.className='pick'+(l.n===rankSize?' on':'');b.style.fontSize='12px';
     b.textContent=(l.n===rankSize?'▶':'')+l.name;b.onclick=()=>{rankSize=l.n;renderRankTabs();loadRanking(today,l.n)};t.appendChild(b)});
 }
-// 종합: 도전까지 깬 판 수 → 실제 걸린 시간 합 → 남은 하트 합
+// 종합: 도전까지 깬 판 수 → (실제 걸린 시간 + 하트 페널티) 합 → 남은 하트 합
 function myTotal(){
   let count=0,total=0;
-  ALL_LEVELS.forEach(l=>{const r=dayInfo(l.n);if(r&&r.status==='clear'){count++;total+=r.ms||0}});
+  ALL_LEVELS.forEach(l=>{const r=dayInfo(l.n);if(r&&r.status==='clear'){count++;total+=scoreOf(r.ms,r.hearts,l.n)}});
   const gem=(dayInfo(9)||{}).status==='clear';
   return{count,total,gem};
 }
@@ -1549,7 +1551,7 @@ function challengeOpen(mode){
 
 /* ---------- 결과 화면 ---------- */
 function renderScore(){
-  const fail=G.failed;
+  const fail=G.failed,pen=fail?0:penaltyOf(G.hearts,G.lv);
   const hearts=Array.from({length:G.hearts},()=>`<svg class="pxi" width="14" height="12" viewBox="0 0 7 6"><path d="${IC.heart}" fill="#E23B3B"/></svg>`).join('');
   let send='';
   if(G.reward&&!fail){
@@ -1564,9 +1566,9 @@ function renderScore(){
   }
   $('scoreBox').innerHTML=`
     <div class="row"><span class="dim" style="font-size:14px">TIME</span><span>${fmt(G.finishMs)}</span></div>
-    <div class="row"><span class="dim" style="font-size:14px">HEART ×${G.hearts}</span><span style="display:flex;align-items:center;gap:8px">${hearts}</span></div>
+    <div class="row"><span class="dim" style="font-size:14px">HEART ×${G.hearts}</span><span style="display:flex;align-items:center;gap:8px">${hearts}${pen?`<span style="color:#E23B3B">+${pen/1000}초</span>`:''}</span></div>
     <div style="border-top:2px dashed #4A4570;margin:2px 0"></div>
-    <div class="row" style="align-items:baseline"><span style="color:#FFCC33;font-weight:700">SCORE</span><span style="font-family:'Galmuri14',monospace;font-size:26px;color:${fail?'#9C95C9':'#58D854'}">${fail?'순위 제외':fmt(G.finishMs)}</span></div>${send}`;
+    <div class="row" style="align-items:baseline"><span style="color:#FFCC33;font-weight:700">SCORE</span><span style="font-family:'Galmuri14',monospace;font-size:26px;color:${fail?'#9C95C9':'#58D854'}">${fail?'순위 제외':fmt(G.finishMs+pen)}</span></div>${send}`;
   const rb=$('resendBtn');if(rb)rb.onclick=()=>{renderScoreSending();flush().then(()=>renderScore())};
 }
 function renderScoreSending(){const rb=$('resendBtn');if(rb){rb.disabled=true;rb.textContent='보내는 중...'}}
